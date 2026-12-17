@@ -278,7 +278,7 @@ function openDetail(id) {
   els.detailContent.innerHTML = `
     <div class="detail-poster">
       ${item.poster_url
-        ? `<img src="${escapeHtml(item.poster_url)}" alt="Copertina di ${escapeHtml(item.title)}">`
+        ? `<img src="${escapeHtml(item.poster_url.replace('/w342/','/w780/'))}" alt="Copertina di ${escapeHtml(item.title)}">`
         : `<div class="poster-fallback">${escapeHtml(item.title)}</div>`}
     </div>
     <div class="detail-body">
