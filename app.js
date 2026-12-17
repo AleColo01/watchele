@@ -46,7 +46,7 @@ const els = {
   watchError: $('watchError'), watchErrorText: $('watchErrorText'),
   activitiesList: $('activitiesList'), playEmpty: $('playEmpty'),
   playError: $('playError'), playErrorText: $('playErrorText'),
-  scoreboard: $('scoreboard'),
+  scoreboard: $('scoreboard'), featured: $('featured'),
   searchInput: $('searchInput'), sortSelect: $('sortSelect'), filterChips: $('filterChips'),
   fab: $('fab'), fabLabel: $('fabLabel'),
   detailBackdrop: $('detailBackdrop'), detailContent: $('detailContent'),
@@ -86,6 +86,10 @@ function typeLabel(item) {
   return item.type === 'series'
     ? `Serie${item.season ? ` · Stagione ${item.season}` : ''}`
     : 'Film';
+}
+function posterAt(url, size) {
+  if (!url) return '';
+  return url.replace(/\/w(92|185|342|500|780)\//, '/' + size + '/');
 }
 let toastTimer = null;
 function toast(message) {
@@ -232,6 +236,7 @@ function renderItems() {
     ? `<strong>${total} titoli</strong> nel diario · ${films} film · ${series} serie · voto medio <strong>${mean}</strong>`
     : 'Il diario è ancora vuoto: il primo titolo è tutto da scegliere.';
 
+  renderFeatured();
   const list = visibleItems();
   els.watchEmpty.hidden = list.length > 0;
   if (!list.length) {
@@ -243,7 +248,10 @@ function renderItems() {
     <button class="card" data-open-item="${item.id}" aria-label="Apri ${escapeHtml(item.title)}">
       <span class="poster">
         ${item.poster_url
-          ? `<img src="${escapeHtml(item.poster_url)}" alt="" loading="lazy">`
+          ? `<img src="${escapeHtml(posterAt(item.poster_url, 'w500'))}"
+               srcset="${escapeHtml(posterAt(item.poster_url, 'w342'))} 342w, ${escapeHtml(posterAt(item.poster_url, 'w500'))} 500w, ${escapeHtml(posterAt(item.poster_url, 'w780'))} 780w"
+               sizes="(min-width: 960px) 170px, (min-width: 640px) 24vw, 31vw"
+               alt="" loading="lazy" decoding="async">`
           : `<span class="poster-fallback">${escapeHtml(item.title)}</span>`}
         <span class="rating-badge">${formatAvg(item)}<small> /10</small></span>
         ${item.risiguarderebbe ? `<span class="rewatch-dot" title="Da rivedere">
@@ -270,6 +278,35 @@ els.filterChips.addEventListener('click', (e) => {
   renderItems();
 });
 
+/* ---------------- featured ---------------- */
+function renderFeatured() {
+  const withPoster = state.items.filter(i => i.poster_url);
+  if (!withPoster.length) { els.featured.hidden = true; return; }
+  const item = [...withPoster].sort((a, b) =>
+    (average(b) ?? -1) - (average(a) ?? -1))[0];
+  els.featured.hidden = false;
+  els.featured.innerHTML = `
+    <img class="bg" src="${escapeHtml(posterAt(item.poster_url, 'w780'))}"
+      srcset="${escapeHtml(posterAt(item.poster_url, 'w780'))} 780w, ${escapeHtml(posterAt(item.poster_url, 'w1280'))} 1280w"
+      sizes="100vw" alt="" decoding="async">
+    <div class="featured-body">
+      <p class="eyebrow">Il vostro preferito</p>
+      <h2>${escapeHtml(item.title)}</h2>
+      <div class="featured-meta">
+        <span class="featured-rating">${formatAvg(item)} / 10</span>
+        <span>${escapeHtml(typeLabel(item))}</span>
+        ${item.personaggio_preferito ? `<span>Personaggio: ${escapeHtml(item.personaggio_preferito)}</span>` : ''}
+      </div>
+      <div class="featured-actions">
+        <button class="btn btn-light" data-open-item="${item.id}">Dettagli</button>
+      </div>
+    </div>`;
+}
+els.featured.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-open-item]');
+  if (btn) openDetail(Number(btn.dataset.openItem));
+});
+
 /* ---------------- detail ---------------- */
 function openDetail(id) {
   const item = state.items.find(i => i.id === id);
@@ -278,7 +315,7 @@ function openDetail(id) {
   els.detailContent.innerHTML = `
     <div class="detail-poster">
       ${item.poster_url
-        ? `<img src="${escapeHtml(item.poster_url.replace('/w342/','/w780/'))}" alt="Copertina di ${escapeHtml(item.title)}">`
+        ? `<img src="${escapeHtml(item.posterAt(item.poster_url, 'w1280'))}" alt="Copertina di ${escapeHtml(item.title)}">`
         : `<div class="poster-fallback">${escapeHtml(item.title)}</div>`}
     </div>
     <div class="detail-body">
