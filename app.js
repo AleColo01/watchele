@@ -1,5 +1,9 @@
+/* ele. — watch & play
+   Same Supabase project, tables and columns as before:
+   - movies: title, type, season, poster_url, voto_*, personaggio_preferito, risiguarderebbe
+   - activities: activity_name, winner, activity_icon
+   Only the interface and experience changed. */
 // ============== SUPABASE CONFIGURATION ==============
-console.log('app.js starting to load...');
 const SUPABASE_URL = 'https://jtqgvgjvewoloveyrnln.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp0cWd2Z2p2ZXdvbG92ZXlybmxuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzNjA4MzEsImV4cCI6MjA5MTkzNjgzMX0.MzjwHlzDgh223DACNzDLb403-YcB5jBdpnrQk_E1xNc';
 
@@ -13,900 +17,631 @@ const TMDB_API_URL = 'https://api.themoviedb.org/3';
 const { createClient } = supabase;
 const supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-// ============== STATE ==============
-let allItems = [];
-let allActivities = [];
+const RATING_FIELDS = [
+  { key: 'voto_inizio', label: 'Inizio' },
+  { key: 'voto_fine', label: 'Fine' },
+  { key: 'voto_tecnico', label: 'Tecnico' },
+  { key: 'voto_sceneggiatura', label: 'Sceneggiatura' },
+  { key: 'voto_attori', label: 'Attori' },
+];
 
-// ============== DOM ELEMENTS ==============
-const form = document.getElementById('addForm');
-const titleInput = document.getElementById('title');
-const typeInput = document.getElementById('type');
-const tmdbSuggestions = document.getElementById('tmdbSuggestions');
-const posterPreview = document.getElementById('posterPreview');
-const posterPreviewImage = document.getElementById('posterPreviewImage');
-const clearPosterSelectionBtn = document.getElementById('clearPosterSelection');
-const seasonInput = document.getElementById('season');
-const seasonField = document.getElementById('seasonField');
-const votoInizioInput = document.getElementById('votoInizio');
-const votoFineInput = document.getElementById('votoFine');
-const votoTecnicoInput = document.getElementById('votoTecnico');
-const votoSceneggiaturaInput = document.getElementById('votoSceneggiatura');
-const votoAttoriInput = document.getElementById('votoAttori');
-const personaggioInput = document.getElementById('personaggio');
-const risiguarderebbe = document.getElementById('risiguarderebbe');
-
-const searchInput = document.getElementById('searchInput');
-const sortSelect = document.getElementById('sortSelect');
-const filterType = document.getElementById('filterType');
-const filterRisiguarda = document.getElementById('filterRisiguarda');
-
-const itemsList = document.getElementById('itemsList');
-const successMessage = document.getElementById('success');
-const errorMessage = document.getElementById('error');
-const loadingMessage = document.getElementById('loading');
-
-let selectedPosterUrl = null;
-let selectedMediaType = null;
-let suggestionTimer = null;
-
-// ============== EVENT LISTENERS ==============
-if (form) form.addEventListener('submit', handleAddItem);
-if (searchInput) searchInput.addEventListener('input', applyFiltersAndSort);
-if (sortSelect) sortSelect.addEventListener('change', applyFiltersAndSort);
-if (filterType) filterType.addEventListener('change', applyFiltersAndSort);
-if (filterRisiguarda) filterRisiguarda.addEventListener('change', applyFiltersAndSort);
-if (typeInput) typeInput.addEventListener('change', () => {
-    toggleSeasonField();
-    clearTmdbSelection();
-});
-if (titleInput) {
-    titleInput.addEventListener('input', handleTitleInput);
-}
-if (document) {
-    document.addEventListener('click', function(e) {
-        if (!tmdbSuggestions || !titleInput) return;
-        if (e.target === titleInput || tmdbSuggestions.contains(e.target)) return;
-        hideTmdbSuggestions();
-    });
-}
-if (itemsList) {
-    itemsList.addEventListener('click', function(e) {
-        const editBtn = e.target.closest('.btn-edit');
-        if (!editBtn) return;
-
-        const itemId = editBtn.dataset.id;
-        const currentTitle = editBtn.dataset.title || '';
-        handleEditTitle(itemId, currentTitle);
-    });
-}
-
-// ============== INITIALIZATION ==============
-document.addEventListener('DOMContentLoaded', async () => {
-    toggleSeasonField();
-    clearTmdbSelection();
-    // Initialize WatchEle
-    await fetchAndDisplayItems();
-    
-    // Initialize PlayEle
-    initPlayEle();
-    
-    // Setup PlayEle event listeners
-    const addActivityForm = document.getElementById('addActivityForm');
-    if (addActivityForm) {
-        addActivityForm.addEventListener('submit', handleAddActivity);
-    }
-});
-
-// ============== PLAYELE - ICON MAPPING ==============
-const activityIcons = {
-    // Sports
-    'calcio': '⚽',
-    'nuoto': '🏊',
-    'tennis': '🎾',
-    'pallavolo': '🏐',
-    'basket': '🏀',
-    'corsa': '🏃',
-    'ciclismo': '🚴',
-    'sci': '⛷️',
-    'pattinaggio': '⛸️',
-    'boxe': '🥊',
-    'wrestling': '🤼',
-    'karate': '🥋',
-    'golf': '⛳',
-    'escursione': '🥾',
-    'scalata': '🧗',
-    
-    // Creative
-    'disegno': '🎨',
-    'pittura': '🖼️',
-    'musica': '🎵',
-    'canto': '🎤',
-    'danza': '💃',
-    'recitazione': '🎭',
-    'fotografia': '📷',
-    'video': '🎬',
-    'cucina': '👨‍🍳',
-    'lettura': '📚',
-    'scrittura': '✍️',
-    
-    // Gaming & Entertainment
-    'videogioco': '🎮',
-    'gioco': '🎲',
-    'scacchi': '♟️',
-    'puzzle': '🧩',
-    'cinema': '🍿',
-    'serie': '📺',
-    
-    // Learning
-    'lingua': '🗣️',
-    'programmazione': '💻',
-    'matematica': '🧮',
-    'studio': '📖',
-    
-    // Other
-    'giardinaggio': '🌱',
-    'viaggio': '✈️',
-    'shopping': '🛍️',
-    'meditazione': '🧘',
-    'yoga': '🧘',
-    'fitness': '💪'
+const state = {
+  page: 'watch',
+  items: [],
+  activities: [],
+  filter: 'all',
+  search: '',
+  sort: 'recent',
+  addType: 'movie',
+  winner: 'ELE',
+  selectedPosterUrl: null,
+  detailId: null,
 };
 
-function getActivityIcon(name) {
-    const lowerName = name.toLowerCase();
-    
-    // Check for exact match
-    if (activityIcons[lowerName]) {
-        return activityIcons[lowerName];
-    }
-    
-    // Check for partial match
-    for (const [key, icon] of Object.entries(activityIcons)) {
-        if (lowerName.includes(key) || key.includes(lowerName)) {
-            return icon;
-        }
-    }
-    
-    // Default icon if no match
-    return '⭐';
-}
-
-// ============== PLAYELE - INITIALIZATION ==============
-function initPlayEle() {
-    fetchAndDisplayActivities();
-}
-
-// ============== PLAYELE - FETCH ACTIVITIES ==============
-async function fetchAndDisplayActivities() {
-    const playLoading = document.getElementById('playLoading');
-    const playError = document.getElementById('playError');
-    
-    try {
-        if (playLoading) playLoading.style.display = 'block';
-        
-        const { data, error } = await supabaseClient
-            .from('activities')
-            .select('*')
-            .order('created_at', { ascending: false });
-
-        if (error) throw error;
-        
-        allActivities = data || [];
-        displayLeaderboard();
-        displayActivities();
-        if (playLoading) playLoading.style.display = 'none';
-    } catch (error) {
-        if (playError) {
-            playError.textContent = 'Errore nel caricamento delle attività: ' + error.message;
-            playError.style.display = 'block';
-        }
-        console.error('PlayEle fetch error:', error);
-        if (playLoading) playLoading.style.display = 'none';
-    }
-}
-
-// ============== PLAYELE - DISPLAY LEADERBOARD ==============
-function displayLeaderboard() {
-    const leaderboard = document.getElementById('leaderboard');
-    
-    if (allActivities.length === 0) {
-        leaderboard.innerHTML = '<div class="empty-state">Nessuna attività ancora. Aggiungi la prima qui sopra!</div>';
-        return;
-    }
-    
-    // Count wins for each person
-    const winCounts = {
-        'ELE': 0,
-        'ALE': 0
-    };
-    
-    allActivities.forEach(activity => {
-        winCounts[activity.winner]++;
-    });
-    
-    // Sort by wins descending
-    const standings = [
-        { name: 'ELE', wins: winCounts['ELE'], icon: '🐧' },
-        { name: 'ALE', wins: winCounts['ALE'], icon: '🐦' }
-    ].sort((a, b) => b.wins - a.wins);
-    
-    leaderboard.innerHTML = standings.map((player, index) => `
-        <div class="leaderboard-item">
-            <div class="leaderboard-rank">${index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉'}</div>
-            <div class="leaderboard-info">
-                <div class="leaderboard-person">${player.icon} ${player.name}</div>
-                <div class="leaderboard-stats">${player.wins} ${player.wins === 1 ? 'vittoria' : 'vittorie'}</div>
-            </div>
-            <div class="leaderboard-count">${player.wins}</div>
-        </div>
-    `).join('');
-}
-
-// ============== PLAYELE - DISPLAY ACTIVITIES ==============
-function displayActivities() {
-    const activitiesList = document.getElementById('activitiesList');
-    
-    if (allActivities.length === 0) {
-        activitiesList.innerHTML = '<div class="empty-state">Nessuna attività ancora. Aggiungi la prima qui sopra!</div>';
-        return;
-    }
-    
-    activitiesList.innerHTML = allActivities.map(activity => {
-        const icon = getActivityIcon(activity.activity_name);
-        const winnerIcon = activity.winner === 'ELE' ? '🐧' : '🎭';
-        
-        return `
-            <div class="activity-item">
-                <div class="activity-icon">${icon}</div>
-                <div class="activity-content">
-                    <div class="activity-name">${escapeHtml(activity.activity_name)}</div>
-                    <div class="activity-winner">Vinto da: <strong>${winnerIcon} ${activity.winner}</strong></div>
-                </div>
-                <button class="activity-delete" onclick="handleDeleteActivity(${activity.id})">Elimina</button>
-            </div>
-        `;
-    }).join('');
-}
-
-// ============== PLAYELE - ADD ACTIVITY ==============
-async function handleAddActivity(e) {
-    e.preventDefault();
-    
-    const activityName = document.getElementById('activityName').value.trim();
-    const activityWinner = document.getElementById('activityWinner').value;
-    
-    const playLoading = document.getElementById('playLoading');
-    const playError = document.getElementById('playError');
-    const playSuccess = document.getElementById('playSuccess');
-    
-    if (!activityName || !activityWinner) {
-        playError.textContent = 'Per favore, completa tutti i campi';
-        playError.style.display = 'block';
-        return;
-    }
-    
-    try {
-        playLoading.style.display = 'block';
-        playError.style.display = 'none';
-        
-        const icon = getActivityIcon(activityName);
-        
-        const { data, error } = await supabaseClient
-            .from('activities')
-            .insert([{
-                activity_name: activityName,
-                winner: activityWinner,
-                activity_icon: icon,
-                created_at: new Date().toISOString()
-            }])
-            .select();
-
-        if (error) throw error;
-
-        document.getElementById('addActivityForm').reset();
-        playSuccess.textContent = 'Attività aggiunta con successo!';
-        playSuccess.style.display = 'block';
-        
-        setTimeout(() => {
-            playSuccess.style.display = 'none';
-        }, 3000);
-
-        await fetchAndDisplayActivities();
-    } catch (error) {
-        playError.textContent = 'Errore nell\'aggiunta dell\'attività: ' + error.message;
-        playError.style.display = 'block';
-    } finally {
-        playLoading.style.display = 'none';
-    }
-}
-
-// ============== PLAYELE - DELETE ACTIVITY ==============
-async function handleDeleteActivity(id) {
-    if (!confirm('Sei sicuro di voler eliminare questa attività?')) {
-        return;
-    }
-
-    const playLoading = document.getElementById('playLoading');
-    const playError = document.getElementById('playError');
-    const playSuccess = document.getElementById('playSuccess');
-    
-    try {
-        playLoading.style.display = 'block';
-        playError.style.display = 'none';
-
-        const { error } = await supabaseClient
-            .from('activities')
-            .delete()
-            .eq('id', id);
-
-        if (error) throw error;
-
-        playSuccess.textContent = 'Attività eliminata con successo!';
-        playSuccess.style.display = 'block';
-        
-        setTimeout(() => {
-            playSuccess.style.display = 'none';
-        }, 3000);
-
-        await fetchAndDisplayActivities();
-    } catch (error) {
-        playError.textContent = 'Errore nell\'eliminazione dell\'attività: ' + error.message;
-        playError.style.display = 'block';
-    } finally {
-        playLoading.style.display = 'none';
-    }
-}
-
-function showPage(page) {
-    const sections = document.querySelectorAll('.page-section');
-    sections.forEach(section => section.classList.remove('active'));
-    
-    const targetSection = document.getElementById(page + '-section');
-    if (targetSection) {
-        targetSection.classList.add('active');
-    }
-
-    // Mostra il tasto indietro solo se non sei nella home
-    const backBtn = document.getElementById('backBtn');
-    if (backBtn) {
-        backBtn.style.display = page === 'home' ? 'none' : 'block';
-    }
-}
-
-function handleTitleInput() {
-    if (!titleInput) return;
-
-    clearTmdbSelection();
-    const query = titleInput.value.trim();
-
-    if (query.length < 3) {
-        hideTmdbSuggestions();
-        return;
-    }
-
-    if (suggestionTimer) {
-        clearTimeout(suggestionTimer);
-    }
-
-    suggestionTimer = setTimeout(() => {
-        fetchTmdbSuggestions(query);
-    }, 300);
-}
-
-async function fetchTmdbSuggestions(query) {
-    if (!tmdbSuggestions || !TMDB_API_KEY || TMDB_API_KEY === 'INSERISCI_QUI_LA_TUA_CHIAVE_TMDB') {
-        hideTmdbSuggestions();
-        return;
-    }
-
-    try {
-        const searchUrl = `${TMDB_API_URL}/search/multi?query=${encodeURIComponent(query)}&language=it-IT&page=1`;
-        const response = await fetch(searchUrl, {
-            headers: {
-                'Authorization': `Bearer ${TMDB_API_KEY}`,
-                'accept': 'application/json'
-            }
-        });
-
-        if (!response.ok) {
-            hideTmdbSuggestions();
-            return;
-        }
-
-        const data = await response.json();
-        const results = (data.results || []).filter(item => item.media_type === 'movie' || item.media_type === 'tv');
-        renderTmdbSuggestions(results);
-    } catch (error) {
-        console.error('Errore suggerimenti TMDb:', error);
-        hideTmdbSuggestions();
-    }
-}
-
-function renderTmdbSuggestions(results) {
-    if (!tmdbSuggestions) return;
-
-    if (results.length === 0) {
-        tmdbSuggestions.innerHTML = '<div class="tmdb-suggestion-empty">Nessun risultato trovato</div>';
-        tmdbSuggestions.style.display = 'block';
-        return;
-    }
-
-    tmdbSuggestions.innerHTML = results.slice(0, 6).map(result => {
-        const title = escapeHtml(result.title || result.name || 'Titolo sconosciuto');
-        const year = escapeHtml((result.release_date || result.first_air_date || '').slice(0, 4));
-        const typeLabel = result.media_type === 'movie' ? 'Film' : 'Serie';
-        const posterPath = result.poster_path ? `https://image.tmdb.org/t/p/w92${result.poster_path}` : '';
-
-        return `
-            <button type="button" class="tmdb-suggestion-item" data-title="${title}" data-type="${result.media_type === 'movie' ? 'movie' : 'series'}" data-poster="${posterPath}">
-                <div class="tmdb-suggestion-poster">
-                    ${posterPath ? `<img src="${posterPath}" alt="${title}" loading="lazy">` : '<span>📺</span>'}
-                </div>
-                <div class="tmdb-suggestion-info">
-                    <div class="tmdb-suggestion-title">${title}</div>
-                    <div class="tmdb-suggestion-meta">${typeLabel}${year ? ' · ' + year : ''}</div>
-                </div>
-            </button>
-        `;
-    }).join('');
-
-    tmdbSuggestions.style.display = 'block';
-}
-
-function hideTmdbSuggestions() {
-    if (!tmdbSuggestions) return;
-    tmdbSuggestions.style.display = 'none';
-    tmdbSuggestions.innerHTML = '';
-}
-
-function clearTmdbSelection() {
-    selectedPosterUrl = null;
-    selectedMediaType = null;
-    hidePosterPreview();
-}
-
-if (tmdbSuggestions) {
-    tmdbSuggestions.addEventListener('click', function(e) {
-        const itemButton = e.target.closest('.tmdb-suggestion-item');
-        if (!itemButton) return;
-
-        const title = itemButton.dataset.title || '';
-        const type = itemButton.dataset.type || '';
-        const poster = itemButton.dataset.poster || '';
-
-        if (title && titleInput) {
-            titleInput.value = title;
-        }
-        if (type && typeInput) {
-            typeInput.value = type;
-            toggleSeasonField();
-        }
-        selectedPosterUrl = poster || null;
-        selectedMediaType = type || null;
-        updatePosterPreview();
-        hideTmdbSuggestions();
-    });
-}
-
-if (clearPosterSelectionBtn) {
-    clearPosterSelectionBtn.addEventListener('click', function() {
-        clearTmdbSelection();
-        hidePosterPreview();
-    });
-}
-
-function updatePosterPreview() {
-    if (!posterPreview || !posterPreviewImage) return;
-    if (selectedPosterUrl) {
-        posterPreviewImage.src = selectedPosterUrl;
-        posterPreview.style.display = 'block';
-    } else {
-        hidePosterPreview();
-    }
-}
-
-function hidePosterPreview() {
-    if (!posterPreview || !posterPreviewImage) return;
-    posterPreview.style.display = 'none';
-    posterPreviewImage.src = '';
-}
-
-function toggleSeasonField() {
-    if (!seasonField || !typeInput) return;
-
-    if (typeInput.value === 'series') {
-        seasonField.style.display = 'block';
-        if (seasonInput) seasonInput.required = true;
-    } else {
-        seasonField.style.display = 'none';
-        if (seasonInput) {
-            seasonInput.required = false;
-            seasonInput.value = '';
-        }
-    }
-}
-
-// ============== FETCH ALL ITEMS ==============
-async function fetchAndDisplayItems() {
-    showLoading(true);
-    try {
-        const { data, error } = await supabaseClient
-            .from('movies')
-            .select('*')
-            .order('created_at', { ascending: false });
-
-        if (error) throw error;
-        
-        allItems = data || [];
-        applyFiltersAndSort();
-        showLoading(false);
-    } catch (error) {
-        showError('Errore nel caricamento dei film: ' + error.message);
-        showLoading(false);
-    }
-}
-
-// ============== FILTER AND SORT ==============
-function applyFiltersAndSort() {
-    let filtered = [...allItems];
-    
-    // Search by title
-    const searchTerm = searchInput.value.toLowerCase();
-    if (searchTerm) {
-        filtered = filtered.filter(item => 
-            item.title.toLowerCase().includes(searchTerm)
-        );
-    }
-
-    // Filter by type
-    if (filterType.value) {
-        filtered = filtered.filter(item => item.type === filterType.value);
-    }
-
-    // Filter by risiguarderebbe
-    if (filterRisiguarda.value !== '') {
-        const boolValue = filterRisiguarda.value === 'true';
-        filtered = filtered.filter(item => item.risiguarderebbe === boolValue);
-    }
-
-    // Sort
-    switch (sortSelect.value) {
-        case 'recent':
-            filtered.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-            break;
-        case 'rating-desc':
-            filtered.sort((a, b) => calculateRating(b) - calculateRating(a));
-            break;
-        case 'rating-asc':
-            filtered.sort((a, b) => calculateRating(a) - calculateRating(b));
-            break;
-        case 'title':
-            filtered.sort((a, b) => a.title.localeCompare(b.title));
-            break;
-    }
-
-    displayItems(filtered);
-}
-
-// ============== CALCULATE AVERAGE RATING ==============
-function calculateRating(item) {
-    const votes = [
-        item.voto_inizio,
-        item.voto_fine,
-        item.voto_tecnico,
-        item.voto_sceneggiatura,
-        item.voto_attori
-    ].filter(v => v !== null && v !== undefined);
-    
-    if (votes.length === 0) return 0;
-    return votes.reduce((a, b) => a + b, 0) / votes.length;
-}
-
-// ============== DISPLAY ITEMS ==============
-function displayItems(items) {
-    itemsList.innerHTML = '';
-
-    if (items.length === 0) {
-        itemsList.innerHTML = '<div class="empty-state">Nessun film trovato. Prova a modificare i filtri!</div>';
-        return;
-    }
-
-    items.forEach(item => {
-        const itemElement = createItemElement(item);
-        itemsList.appendChild(itemElement);
-    });
-}
-
-// ============== CREATE ITEM ELEMENT ==============
-function createItemElement(item) {
-    const div = document.createElement('div');
-    div.className = 'item';
-
-    const rating = calculateRating(item);
-    const stars = '⭐'.repeat(Math.round(rating));
-    const seasonHTML = item.type === 'series' && item.season ? `<div class="item-season">Stagione ${escapeHtml(String(item.season))}</div>` : '';
-    const dateAdded = new Date(item.created_at).toLocaleDateString('it-IT', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric'
-    });
-
-    let ratingBreakdownHTML = `
-        <div class="rating-breakdown">
-            <div class="rating-item">
-                <strong>Inizio:</strong>
-                <span>${item.voto_inizio || '-'}</span>
-            </div>
-            <div class="rating-item">
-                <strong>Fine:</strong>
-                <span>${item.voto_fine || '-'}</span>
-            </div>
-            <div class="rating-item">
-                <strong>Tecnico:</strong>
-                <span>${item.voto_tecnico || '-'}</span>
-            </div>
-            <div class="rating-item">
-                <strong>Sceneggiatura:</strong>
-                <span>${item.voto_sceneggiatura || '-'}</span>
-            </div>
-            <div class="rating-item">
-                <strong>Attori:</strong>
-                <span>${item.voto_attori || '-'}</span>
-            </div>
-        </div>
-    `;
-
-    let notesHTML = '';
-    if (item.personaggio_preferito) {
-        notesHTML += `<div class="item-notes"><strong>Personaggio preferito:</strong> ${escapeHtml(item.personaggio_preferito)}</div>`;
-    }
-    if (item.risiguarderebbe) {
-        notesHTML += `<div class="item-notes"><span class="risiguarda-badge">✓ rewatch approved</span></div>`;
-    }
-
-    const frontStyle = item.poster_url
-        ? `background-image: linear-gradient(rgba(0,0,0,0.35), rgba(0,0,0,0.35)), url('${item.poster_url}');`
-        : 'background: linear-gradient(135deg, rgba(30,41,82,0.95), rgba(15,23,42,0.95));';
-
-    div.innerHTML = `
-        <div class="item-card">
-            <div class="item-face item-front" style="${frontStyle}">
-                <div class="item-info-icon" title="Mostra dettagli">i</div>
-                <div class="item-front-overlay">
-                    <div>
-                        <div class="item-title">${escapeHtml(item.title)}</div>
-                        ${seasonHTML}
-                    </div>
-                    <div>
-                        <div class="item-rating-main">${stars} ${rating.toFixed(1)}/10</div>
-                    </div>
-                </div>
-            </div>
-            <div class="item-face item-back">
-                <div class="item-back-content">
-                    <div>
-                        <div class="item-title">${escapeHtml(item.title)}</div>
-                        ${seasonHTML}
-                        <div class="item-date">${dateAdded}</div>
-                    </div>
-                    ${ratingBreakdownHTML}
-                    ${notesHTML}
-                    <div class="item-actions">
-                        <button class="btn-secondary btn-edit" data-id="${item.id}" data-title="${escapeHtml(item.title)}">Modifica Titolo</button>
-                        <button class="btn-danger" onclick="handleDeleteItem(${item.id})">Elimina</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    `;
-
-    div.addEventListener('click', function(e) {
-        if (e.target.closest('button')) return;
-        div.classList.toggle('flipped');
-    });
-
-    return div;
-}
-
-// ============== FETCH POSTER FROM TMDB API ==============
-async function fetchPosterUrl(title) {
-    if (!TMDB_API_KEY || TMDB_API_KEY === 'INSERISCI_QUI_LA_TUA_CHIAVE_TMDB') {
-        console.log('TMDb API key non configurata. Scarica una copertina manualmente.');
-        return null;
-    }
-
-    try {
-        // Cerca il film/serie in TMDb
-        const searchUrl = `${TMDB_API_URL}/search/multi?query=${encodeURIComponent(title)}&language=it-IT`;
-        
-        const response = await fetch(searchUrl, {
-            headers: {
-                'Authorization': `Bearer ${TMDB_API_KEY}`,
-                'accept': 'application/json'
-            }
-        });
-
-        if (!response.ok) {
-            console.log('Errore nella ricerca della copertina');
-            return null;
-        }
-
-        const data = await response.json();
-        
-        // Trova il primo risultato con un poster
-        const result = data.results?.find(item => item.poster_path);
-        
-        if (result && result.poster_path) {
-            // URL completo della copertina da TMDb
-            return `https://image.tmdb.org/t/p/w342${result.poster_path}`;
-        }
-    } catch (error) {
-        console.log('Impossibile recuperare automaticamente la copertina:', error.message);
-    }
-    
-    return null;
-}
-
-// ============== ADD NEW ITEM ==============
-async function handleAddItem(e) {
-    e.preventDefault();
-
-    const title = titleInput.value.trim();
-    const type = typeInput.value;
-    const seasonValue = seasonInput ? parseInt(seasonInput.value) : NaN;
-    const season = type === 'series' && Number.isFinite(seasonValue) ? seasonValue : null;
-    const votoInizio = parseInt(votoInizioInput.value);
-    const votoFine = parseInt(votoFineInput.value);
-    const votoTecnico = parseInt(votoTecnicoInput.value);
-    const votoSceneggiatura = parseInt(votoSceneggiaturaInput.value);
-    const votoAttori = parseInt(votoAttoriInput.value);
-    const personaggio = personaggioInput.value.trim() || null;
-    const risiguardebeMark = risiguarderebbe.checked;
-
-    // Validate
-    if (!title || !type) {
-        showError('Per favore, completa i campi obbligatori');
-        return;
-    }
-
-    if (type === 'series' && !Number.isFinite(season)) {
-        showError('Per favore, inserisci la stagione per la serie.');
-        return;
-    }
-
-    try {
-        showLoading(true);
-
-        // Always fetch poster automatically from TMDb
-        const posterUrl = selectedPosterUrl || await fetchPosterUrl(title);
-
-        // Insert into database
-        const { data, error } = await supabaseClient
-            .from('movies')
-            .insert([{
-                title,
-                type,
-                season,
-                voto_inizio: votoInizio,
-                voto_fine: votoFine,
-                voto_tecnico: votoTecnico,
-                voto_sceneggiatura: votoSceneggiatura,
-                voto_attori: votoAttori,
-                personaggio_preferito: personaggio,
-                poster_url: posterUrl,
-                risiguarderebbe: risiguardebeMark,
-                created_at: new Date().toISOString()
-            }])
-            .select();
-
-        if (error) throw error;
-
-        form.reset();
-        toggleSeasonField();
-        clearTmdbSelection();
-        showError('');
-        showSuccess('Voce aggiunta con successo!');
-
-        await fetchAndDisplayItems();
-
-        setTimeout(() => showSuccess(''), 3000);
-    } catch (error) {
-        showError('Errore nell\'aggiunta della voce: ' + error.message);
-    } finally {
-        showLoading(false);
-    }
-}
-
-// ============== DELETE ITEM ==============
-async function handleDeleteItem(id) {
-    if (!confirm('Sei sicuro di voler eliminare questo film/serie?')) {
-        return;
-    }
-
-    try {
-        showLoading(true);
-
-        const { error } = await supabaseClient
-            .from('movies')
-            .delete()
-            .eq('id', id);
-
-        if (error) throw error;
-
-        showError('');
-        showSuccess('Voce eliminata con successo!');
-
-        await fetchAndDisplayItems();
-
-        setTimeout(() => showSuccess(''), 3000);
-    } catch (error) {
-        showError('Errore nell\'eliminazione della voce: ' + error.message);
-    } finally {
-        showLoading(false);
-    }
-}
-
-// ============== EDIT TITLE ==============
-async function handleEditTitle(id, currentTitle) {
-    const newTitle = prompt('Inserisci il nuovo titolo per film/serie:', currentTitle);
-    if (newTitle === null) return;
-
-    const trimmedTitle = newTitle.trim();
-    if (!trimmedTitle) {
-        showError('Il titolo non può essere vuoto.');
-        return;
-    }
-
-    try {
-        showLoading(true);
-        const posterUrl = await fetchPosterUrl(trimmedTitle);
-        const updateData = {
-            title: trimmedTitle,
-            poster_url: posterUrl
-        };
-
-        const { error } = await supabaseClient
-            .from('movies')
-            .update(updateData)
-            .eq('id', id);
-
-        if (error) throw error;
-
-        showError('');
-        showSuccess(posterUrl ? 'Titolo e copertina aggiornati con successo!' : 'Titolo aggiornato con successo! Copertina rimossa.' );
-
-        await fetchAndDisplayItems();
-        setTimeout(() => showSuccess(''), 3000);
-    } catch (error) {
-        showError('Errore nell\'aggiornamento del titolo: ' + error.message);
-    } finally {
-        showLoading(false);
-    }
-}
-
-// ============== UI HELPERS ==============
-function showLoading(show) {
-    loadingMessage.style.display = show ? 'block' : 'none';
-}
-
-function showError(message) {
-    errorMessage.textContent = message;
-    errorMessage.style.display = message ? 'block' : 'none';
-}
-
-function showSuccess(message) {
-    successMessage.textContent = message;
-    successMessage.style.display = message ? 'block' : 'none';
-}
-
-// ============== SECURITY ==============
+const $ = (id) => document.getElementById(id);
+const els = {
+  syncDot: $('syncDot'), syncText: $('syncText'),
+  watchStats: $('watchStats'), playStats: $('playStats'),
+  itemsList: $('itemsList'), watchEmpty: $('watchEmpty'), watchEmptySub: $('watchEmptySub'),
+  watchError: $('watchError'), watchErrorText: $('watchErrorText'),
+  activitiesList: $('activitiesList'), playEmpty: $('playEmpty'),
+  playError: $('playError'), playErrorText: $('playErrorText'),
+  scoreboard: $('scoreboard'),
+  searchInput: $('searchInput'), sortSelect: $('sortSelect'), filterChips: $('filterChips'),
+  fab: $('fab'), fabLabel: $('fabLabel'),
+  detailBackdrop: $('detailBackdrop'), detailContent: $('detailContent'),
+  addBackdrop: $('addBackdrop'), addForm: $('addForm'), addError: $('addError'), addSubmit: $('addSubmit'),
+  title: $('title'), seasonField: $('seasonField'), season: $('season'),
+  personaggio: $('personaggio'), risiguarderebbe: $('risiguarderebbe'),
+  tmdbSuggestions: $('tmdbSuggestions'), posterPreview: $('posterPreview'),
+  posterPreviewImage: $('posterPreviewImage'),
+  activityBackdrop: $('activityBackdrop'), addActivityForm: $('addActivityForm'),
+  activityName: $('activityName'), activityError: $('activityError'), activitySubmit: $('activitySubmit'),
+  confirmBackdrop: $('confirmBackdrop'), confirmTitle: $('confirmTitle'), confirmText: $('confirmText'),
+  toast: $('toast'),
+};
+
+/* ---------------- utilities ---------------- */
 function escapeHtml(text) {
-    const map = {
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#039;'
-    };
-    return text.replace(/[&<>"']/g, m => map[m]);
+  const div = document.createElement('div');
+  div.textContent = text ?? '';
+  return div.innerHTML;
 }
+function average(item) {
+  const vals = RATING_FIELDS.map(f => item[f.key]).filter(v => Number.isFinite(v));
+  if (!vals.length) return null;
+  return vals.reduce((a, b) => a + b, 0) / vals.length;
+}
+function formatAvg(item) {
+  const a = average(item);
+  return a === null ? '—' : a.toFixed(1).replace('.', ',');
+}
+function formatDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d)) return '';
+  return d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function typeLabel(item) {
+  return item.type === 'series'
+    ? `Serie${item.season ? ` · Stagione ${item.season}` : ''}`
+    : 'Film';
+}
+let toastTimer = null;
+function toast(message) {
+  els.toast.textContent = message;
+  els.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { els.toast.hidden = true; }, 3200);
+}
+function setSync(mode, text) {
+  els.syncDot.className = 'sync-dot' + (mode ? ' ' + mode : '');
+  els.syncText.textContent = text;
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+/* Supabase free projects can take a while to wake up: retry a few times
+   instead of showing an empty list at the first failure. */
+async function queryWithRetry(run, attempts = 3) {
+  let lastError = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const { data, error } = await run();
+      if (error) throw error;
+      return data || [];
+    } catch (err) {
+      lastError = err;
+      if (i < attempts - 1) {
+        setSync('busy', 'Risveglio del database…');
+        await sleep(1600 * (i + 1));
+      }
+    }
+  }
+  throw lastError;
+}
+
+/* ---------------- navigation ---------------- */
+function showPage(page) {
+  state.page = page;
+  document.querySelectorAll('.page').forEach(s => s.classList.remove('active'));
+  $(page + '-section').classList.add('active');
+  document.querySelectorAll('.nav-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.page === page));
+  els.fabLabel.textContent = page === 'watch' ? 'Aggiungi titolo' : 'Nuova sfida';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+document.querySelectorAll('.nav-btn').forEach(b =>
+  b.addEventListener('click', () => showPage(b.dataset.page)));
+$('wordmark').addEventListener('click', (e) => { e.preventDefault(); showPage('watch'); });
+els.fab.addEventListener('click', () =>
+  openSheet(state.page === 'watch' ? els.addBackdrop : els.activityBackdrop));
+
+/* ---------------- sheets ---------------- */
+function openSheet(backdrop) {
+  backdrop.hidden = false;
+  document.body.style.overflow = 'hidden';
+  const first = backdrop.querySelector('input[type="text"], input[type="number"]');
+  if (first && window.matchMedia('(min-width: 640px)').matches) {
+    setTimeout(() => first.focus(), 120);
+  }
+}
+function closeSheet(backdrop) {
+  backdrop.hidden = true;
+  if (!document.querySelector('.sheet-backdrop:not([hidden])')) {
+    document.body.style.overflow = '';
+  }
+}
+document.querySelectorAll('.sheet-backdrop').forEach(backdrop => {
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop || e.target.closest('[data-close]')) closeSheet(backdrop);
+  });
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  document.querySelectorAll('.sheet-backdrop:not([hidden])')
+    .forEach(b => closeSheet(b));
+});
+
+/* confirm dialog (promise-based) */
+let confirmResolve = null;
+function askConfirm(title, text) {
+  els.confirmTitle.textContent = title;
+  els.confirmText.textContent = text;
+  openSheet(els.confirmBackdrop);
+  return new Promise(resolve => { confirmResolve = resolve; });
+}
+$('confirmCancel').addEventListener('click', () => {
+  closeSheet(els.confirmBackdrop); confirmResolve?.(false);
+});
+$('confirmOk').addEventListener('click', () => {
+  closeSheet(els.confirmBackdrop); confirmResolve?.(true);
+});
+
+/* ---------------- watch: load & render ---------------- */
+function skeletons(n = 6) {
+  els.itemsList.innerHTML = Array.from({ length: n }, () => `
+    <div class="card skeleton" aria-hidden="true">
+      <div class="poster"></div>
+      <div class="sk-line"></div><div class="sk-line short"></div>
+    </div>`).join('');
+}
+
+async function loadItems() {
+  els.watchError.hidden = true;
+  if (!state.items.length) skeletons();
+  try {
+    state.items = await queryWithRetry(() => supabaseClient
+      .from('movies').select('*').order('created_at', { ascending: false }));
+    setSync('ok', 'Sincronizzato');
+    renderItems();
+  } catch (err) {
+    console.error('WatchEle fetch error:', err);
+    setSync('err', 'Non connesso');
+    els.itemsList.innerHTML = '';
+    els.watchEmpty.hidden = true;
+    els.watchErrorText.textContent =
+      'Non riesco a raggiungere il database. Controlla la connessione e riprova: i tuoi dati sono al sicuro.';
+    els.watchError.hidden = false;
+    els.watchStats.textContent = 'Collezione non caricata.';
+  }
+}
+$('watchRetry').addEventListener('click', loadItems);
+
+function visibleItems() {
+  let list = [...state.items];
+  if (state.filter === 'movie' || state.filter === 'series') {
+    list = list.filter(i => i.type === state.filter);
+  } else if (state.filter === 'rewatch') {
+    list = list.filter(i => i.risiguarderebbe);
+  }
+  const q = state.search.trim().toLowerCase();
+  if (q) list = list.filter(i => (i.title || '').toLowerCase().includes(q));
+  if (state.sort === 'rating') list.sort((a, b) => (average(b) ?? -1) - (average(a) ?? -1));
+  else if (state.sort === 'title') list.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'it'));
+  else list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  return list;
+}
+
+function renderItems() {
+  const total = state.items.length;
+  const films = state.items.filter(i => i.type === 'movie').length;
+  const series = total - films;
+  const avgs = state.items.map(average).filter(v => v !== null);
+  const mean = avgs.length ? (avgs.reduce((a, b) => a + b, 0) / avgs.length).toFixed(1).replace('.', ',') : '—';
+  els.watchStats.innerHTML = total
+    ? `<strong>${total} titoli</strong> nel diario · ${films} film · ${series} serie · voto medio <strong>${mean}</strong>`
+    : 'Il diario è ancora vuoto: il primo titolo è tutto da scegliere.';
+
+  const list = visibleItems();
+  els.watchEmpty.hidden = list.length > 0;
+  if (!list.length) {
+    els.watchEmptySub.textContent = state.search || state.filter !== 'all'
+      ? 'Nessun titolo corrisponde alla ricerca o al filtro.'
+      : 'Aggiungi il primo titolo con il pulsante in basso.';
+  }
+  els.itemsList.innerHTML = list.map(item => `
+    <button class="card" data-open-item="${item.id}" aria-label="Apri ${escapeHtml(item.title)}">
+      <span class="poster">
+        ${item.poster_url
+          ? `<img src="${escapeHtml(item.poster_url)}" alt="" loading="lazy">`
+          : `<span class="poster-fallback">${escapeHtml(item.title)}</span>`}
+        <span class="rating-badge">${formatAvg(item)}<small> /10</small></span>
+        ${item.risiguarderebbe ? `<span class="rewatch-dot" title="Da rivedere">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+        </span>` : ''}
+      </span>
+      <span class="card-title">${escapeHtml(item.title)}</span>
+      <span class="card-meta">${escapeHtml(typeLabel(item))}${item.created_at ? ' · ' + formatDate(item.created_at) : ''}</span>
+    </button>`).join('');
+}
+
+els.itemsList.addEventListener('click', (e) => {
+  const card = e.target.closest('[data-open-item]');
+  if (card) openDetail(Number(card.dataset.openItem));
+});
+els.searchInput.addEventListener('input', () => { state.search = els.searchInput.value; renderItems(); });
+els.sortSelect.addEventListener('change', () => { state.sort = els.sortSelect.value; renderItems(); });
+els.filterChips.addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  state.filter = chip.dataset.filter;
+  els.filterChips.querySelectorAll('.chip').forEach(c =>
+    c.classList.toggle('active', c === chip));
+  renderItems();
+});
+
+/* ---------------- detail ---------------- */
+function openDetail(id) {
+  const item = state.items.find(i => i.id === id);
+  if (!item) return;
+  state.detailId = id;
+  els.detailContent.innerHTML = `
+    <div class="detail-poster">
+      ${item.poster_url
+        ? `<img src="${escapeHtml(item.poster_url.replace('/w342/','/w780/'))}" alt="Copertina di ${escapeHtml(item.title)}">`
+        : `<div class="poster-fallback">${escapeHtml(item.title)}</div>`}
+    </div>
+    <div class="detail-body">
+      <p class="detail-meta">${escapeHtml(typeLabel(item))}</p>
+      <h2 class="detail-title" id="detailTitle">${escapeHtml(item.title)}</h2>
+      <div class="detail-avg">
+        <span class="num">${formatAvg(item)}</span><span class="of">voto medio / 10</span>
+        ${item.risiguarderebbe ? '<span class="rewatch-tag">Da rivedere</span>' : ''}
+      </div>
+      <div class="rating-rows">
+        ${RATING_FIELDS.map(f => `
+          <div class="rating-row">
+            <span class="r-name">${f.label}</span>
+            <span class="r-bar"><i style="width:${(item[f.key] || 0) * 10}%"></i></span>
+            <span class="r-val">${item[f.key] ?? '—'}</span>
+          </div>`).join('')}
+      </div>
+      ${item.personaggio_preferito ? `
+        <div class="detail-note">
+          <p class="n-label">Personaggio preferito</p>
+          <p class="n-value">${escapeHtml(item.personaggio_preferito)}</p>
+        </div>` : ''}
+      ${item.created_at ? `<p class="detail-date">Aggiunto il ${formatDate(item.created_at)}</p>` : ''}
+      <div class="edit-title-row" id="editTitleRow" hidden>
+        <input id="editTitleInput" type="text" value="${escapeHtml(item.title)}" aria-label="Nuovo titolo">
+        <button class="btn btn-primary" id="editTitleSave">Salva</button>
+      </div>
+      <div class="detail-actions">
+        <button class="btn" id="detailEdit">Modifica titolo</button>
+        <button class="btn btn-ghost-danger" id="detailDelete">Elimina</button>
+      </div>
+    </div>`;
+  openSheet(els.detailBackdrop);
+
+  $('detailEdit').addEventListener('click', () => {
+    const row = $('editTitleRow');
+    row.hidden = !row.hidden;
+    if (!row.hidden) $('editTitleInput').focus();
+  });
+  $('editTitleSave').addEventListener('click', () => saveTitle(item));
+  $('detailDelete').addEventListener('click', () => deleteItem(item));
+}
+
+async function saveTitle(item) {
+  const newTitle = $('editTitleInput').value.trim();
+  if (!newTitle || newTitle === item.title) { closeSheet(els.detailBackdrop); return; }
+  const btn = $('editTitleSave');
+  btn.disabled = true; btn.textContent = 'Salvo…';
+  try {
+    const posterUrl = await fetchPosterUrl(newTitle);
+    const { error } = await supabaseClient.from('movies')
+      .update({ title: newTitle, poster_url: posterUrl }).eq('id', item.id);
+    if (error) throw error;
+    closeSheet(els.detailBackdrop);
+    toast('Titolo aggiornato');
+    await loadItems();
+  } catch (err) {
+    console.error(err);
+    toast('Non sono riuscito a salvare: riprova');
+    btn.disabled = false; btn.textContent = 'Salva';
+  }
+}
+
+async function deleteItem(item) {
+  const ok = await askConfirm('Eliminare questo titolo?',
+    `“${item.title}” verrà rimosso dal diario. L'operazione non si può annullare.`);
+  if (!ok) return;
+  try {
+    const { error } = await supabaseClient.from('movies').delete().eq('id', item.id);
+    if (error) throw error;
+    closeSheet(els.detailBackdrop);
+    toast('Titolo eliminato');
+    await loadItems();
+  } catch (err) {
+    console.error(err);
+    toast('Eliminazione non riuscita: riprova');
+  }
+}
+
+/* ---------------- add title ---------------- */
+const ratingFieldsEl = $('ratingFields');
+ratingFieldsEl.innerHTML = RATING_FIELDS.map(f => `
+  <div class="rating-field">
+    <label for="rating-${f.key}">${f.label}</label>
+    <input type="range" id="rating-${f.key}" min="1" max="10" step="1" value="7">
+    <output id="out-${f.key}">7</output>
+  </div>`).join('');
+RATING_FIELDS.forEach(f => {
+  const input = $('rating-' + f.key);
+  input.addEventListener('input', () => { $('out-' + f.key).textContent = input.value; });
+});
+
+$('typeSegmented').addEventListener('click', (e) => {
+  const seg = e.target.closest('.seg');
+  if (!seg) return;
+  state.addType = seg.dataset.type;
+  $('typeSegmented').querySelectorAll('.seg').forEach(s =>
+    s.classList.toggle('active', s === seg));
+  els.seasonField.hidden = state.addType !== 'series';
+});
+
+function clearPosterSelection() {
+  state.selectedPosterUrl = null;
+  els.posterPreview.hidden = true;
+  els.posterPreviewImage.src = '';
+}
+$('clearPosterSelection').addEventListener('click', clearPosterSelection);
+
+let suggestionTimer = null;
+els.title.addEventListener('input', () => {
+  clearPosterSelection();
+  const q = els.title.value.trim();
+  clearTimeout(suggestionTimer);
+  if (q.length < 3) { hideSuggestions(); return; }
+  suggestionTimer = setTimeout(() => fetchSuggestions(q), 300);
+});
+function hideSuggestions() { els.tmdbSuggestions.hidden = true; els.tmdbSuggestions.innerHTML = ''; }
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.title-wrap')) hideSuggestions();
+});
+
+async function fetchSuggestions(query) {
+  if (!TMDB_API_KEY) return;
+  try {
+    const res = await fetch(
+      `${TMDB_API_URL}/search/multi?query=${encodeURIComponent(query)}&language=it-IT&page=1`,
+      { headers: { Authorization: `Bearer ${TMDB_API_KEY}`, accept: 'application/json' } });
+    if (!res.ok) return hideSuggestions();
+    const data = await res.json();
+    const results = (data.results || [])
+      .filter(r => r.media_type === 'movie' || r.media_type === 'tv').slice(0, 6);
+    if (!results.length) {
+      els.tmdbSuggestions.innerHTML = '<div class="suggestion-empty">Nessun risultato su TMDb: puoi salvare comunque.</div>';
+    } else {
+      els.tmdbSuggestions.innerHTML = results.map(r => {
+        const title = r.title || r.name || 'Senza titolo';
+        const year = (r.release_date || r.first_air_date || '').slice(0, 4);
+        const type = r.media_type === 'movie' ? 'movie' : 'series';
+        const poster = r.poster_path ? `https://image.tmdb.org/t/p/w342${r.poster_path}` : '';
+        return `<button type="button" class="suggestion"
+            data-title="${escapeHtml(title)}" data-type="${type}" data-poster="${escapeHtml(poster)}">
+          ${poster ? `<img src="https://image.tmdb.org/t/p/w92${r.poster_path}" alt="" loading="lazy">` : '<span class="s-noimg"></span>'}
+          <span><span class="s-title">${escapeHtml(title)}</span>
+          <span class="s-meta" style="display:block">${type === 'movie' ? 'Film' : 'Serie'}${year ? ' · ' + year : ''}</span></span>
+        </button>`;
+      }).join('');
+    }
+    els.tmdbSuggestions.hidden = false;
+  } catch (err) {
+    console.error('TMDb suggestions error:', err);
+    hideSuggestions();
+  }
+}
+els.tmdbSuggestions.addEventListener('click', (e) => {
+  const btn = e.target.closest('.suggestion');
+  if (!btn) return;
+  els.title.value = btn.dataset.title;
+  state.selectedPosterUrl = btn.dataset.poster || null;
+  const seg = $('typeSegmented').querySelector(`[data-type="${btn.dataset.type}"]`);
+  if (seg) seg.click();
+  if (state.selectedPosterUrl) {
+    els.posterPreviewImage.src = state.selectedPosterUrl;
+    els.posterPreview.hidden = false;
+  }
+  hideSuggestions();
+});
+
+async function fetchPosterUrl(title) {
+  if (!TMDB_API_KEY) return null;
+  try {
+    const res = await fetch(
+      `${TMDB_API_URL}/search/multi?query=${encodeURIComponent(title)}&language=it-IT&page=1`,
+      { headers: { Authorization: `Bearer ${TMDB_API_KEY}`, accept: 'application/json' } });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const hit = (data.results || []).find(r => r.poster_path);
+    return hit ? `https://image.tmdb.org/t/p/w342${hit.poster_path}` : null;
+  } catch { return null; }
+}
+
+els.addForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const title = els.title.value.trim();
+  const season = state.addType === 'series' ? parseInt(els.season.value, 10) : null;
+  els.addError.hidden = true;
+  if (!title) {
+    els.addError.textContent = 'Serve almeno il titolo.';
+    els.addError.hidden = false; els.title.focus(); return;
+  }
+  if (state.addType === 'series' && (!Number.isFinite(season) || season < 1)) {
+    els.addError.textContent = 'Indica la stagione della serie.';
+    els.addError.hidden = false; els.season.focus(); return;
+  }
+  els.addSubmit.disabled = true;
+  els.addSubmit.textContent = 'Salvataggio…';
+  try {
+    const posterUrl = state.selectedPosterUrl || await fetchPosterUrl(title);
+    const payload = {
+      title,
+      type: state.addType,
+      season,
+      personaggio_preferito: els.personaggio.value.trim() || null,
+      poster_url: posterUrl,
+      risiguarderebbe: els.risiguarderebbe.checked,
+    };
+    RATING_FIELDS.forEach(f => { payload[f.key] = parseInt($('rating-' + f.key).value, 10); });
+    const { error } = await supabaseClient.from('movies').insert([payload]).select();
+    if (error) throw error;
+    els.addForm.reset();
+    RATING_FIELDS.forEach(f => { $('rating-' + f.key).value = 7; $('out-' + f.key).textContent = '7'; });
+    clearPosterSelection();
+    closeSheet(els.addBackdrop);
+    toast(`“${title}” aggiunto al diario`);
+    await loadItems();
+  } catch (err) {
+    console.error(err);
+    els.addError.textContent = 'Salvataggio non riuscito. Riprova tra un attimo: ' + (err.message || err);
+    els.addError.hidden = false;
+  } finally {
+    els.addSubmit.disabled = false;
+    els.addSubmit.textContent = 'Salva nel diario';
+  }
+});
+
+/* ---------------- play ---------------- */
+const activityIcons = {
+  calcio: '⚽', nuoto: '🏊', tennis: '🎾', pallavolo: '🏐', basket: '🏀',
+  corsa: '🏃', ciclismo: '🚴', sci: '⛷️', pattinaggio: '⛸️', boxe: '🥊',
+  wrestling: '🤼', karate: '🥋', golf: '⛳', escursione: '🥾', scalata: '🧗',
+  disegno: '🎨', pittura: '🖼️', musica: '🎵', canto: '🎤', danza: '💃',
+  recitazione: '🎭', fotografia: '📷', video: '🎬', cucina: '👨‍🍳', lettura: '📚',
+  scrittura: '✍️', videogioco: '🎮', gioco: '🎲', scacchi: '♟️', puzzle: '🧩',
+  cinema: '🍿', serie: '📺', lingua: '🗣️', programmazione: '💻',
+  matematica: '🧮', studio: '📖', giardinaggio: '🌱', viaggio: '✈️',
+  shopping: '🛍️', meditazione: '🧘', yoga: '🧘', fitness: '💪',
+  bowling: '🎳', biliardo: '🎱', freccette: '🎯', ping: '🏓', carte: '🃏', scopa: '🃏',
+};
+function iconFor(name, stored) {
+  if (stored) return stored;
+  const lower = (name || '').toLowerCase();
+  for (const [key, icon] of Object.entries(activityIcons)) {
+    if (lower.includes(key)) return icon;
+  }
+  return '⭐';
+}
+
+async function loadActivities() {
+  els.playError.hidden = true;
+  try {
+    state.activities = await queryWithRetry(() => supabaseClient
+      .from('activities').select('*').order('created_at', { ascending: false }));
+    setSync('ok', 'Sincronizzato');
+    renderActivities();
+  } catch (err) {
+    console.error('PlayEle fetch error:', err);
+    setSync('err', 'Non connesso');
+    els.playErrorText.textContent =
+      'Non riesco a raggiungere il database. Controlla la connessione e riprova.';
+    els.playError.hidden = false;
+    els.playStats.textContent = 'Sfide non caricate.';
+  }
+}
+$('playRetry').addEventListener('click', loadActivities);
+
+function renderActivities() {
+  const wins = { ELE: 0, ALE: 0 };
+  state.activities.forEach(a => { if (wins[a.winner] !== undefined) wins[a.winner]++; });
+  const total = state.activities.length;
+  const leader = wins.ELE === wins.ALE ? null : (wins.ELE > wins.ALE ? 'Ele' : 'Ale');
+  els.playStats.innerHTML = total
+    ? `<strong>${total} sfide</strong> registrate${leader ? ` · in testa <strong>${leader}</strong>` : ' · perfetta parità'}`
+    : 'Nessuna sfida ancora: la rivalità è tutta da scrivere.';
+
+  const pct = total ? Math.round((wins.ELE / total) * 100) : 50;
+  els.scoreboard.innerHTML = `
+    <div class="score-row">
+      <div class="score-person"><p class="score-name ele">Ele</p><p class="score-num">${wins.ELE}</p></div>
+      <div class="score-vs">vs</div>
+      <div class="score-person"><p class="score-name ale">Ale</p><p class="score-num">${wins.ALE}</p></div>
+    </div>
+    <div class="score-bar" aria-hidden="true">
+      <span class="bar-ele" style="width:${pct}%"></span>
+      <span class="bar-ale" style="width:${100 - pct}%"></span>
+    </div>
+    <p class="score-note">${total
+      ? (leader ? `${leader} conduce ${Math.max(wins.ELE, wins.ALE)} a ${Math.min(wins.ELE, wins.ALE)}` : 'Parità assoluta: serve uno spareggio')
+      : 'Il tabellone è pronto, mancano solo le sfide'}</p>`;
+
+  els.playEmpty.hidden = total > 0;
+  els.activitiesList.innerHTML = state.activities.map(a => `
+    <div class="activity">
+      <span class="activity-icon" aria-hidden="true">${escapeHtml(iconFor(a.activity_name, a.activity_icon))}</span>
+      <span class="activity-main">
+        <span class="activity-name" style="display:block">${escapeHtml(a.activity_name)}</span>
+        <span class="activity-meta" style="display:block">${a.created_at ? formatDate(a.created_at) : ''}</span>
+      </span>
+      <span class="winner-pill ${a.winner === 'ELE' ? 'ele' : 'ale'}">${a.winner === 'ELE' ? 'Ele' : 'Ale'}</span>
+      <button class="icon-btn" data-delete-activity="${a.id}" aria-label="Elimina ${escapeHtml(a.activity_name)}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg>
+      </button>
+    </div>`).join('');
+}
+
+els.activitiesList.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-delete-activity]');
+  if (!btn) return;
+  const activity = state.activities.find(a => a.id === Number(btn.dataset.deleteActivity));
+  const ok = await askConfirm('Eliminare questa sfida?',
+    `“${activity?.activity_name || 'Sfida'}” verrà rimossa dal tabellone.`);
+  if (!ok) return;
+  try {
+    const { error } = await supabaseClient.from('activities')
+      .delete().eq('id', activity.id);
+    if (error) throw error;
+    toast('Sfida eliminata');
+    await loadActivities();
+  } catch (err) {
+    console.error(err);
+    toast('Eliminazione non riuscita: riprova');
+  }
+});
+
+$('winnerSegmented').addEventListener('click', (e) => {
+  const seg = e.target.closest('.seg');
+  if (!seg) return;
+  state.winner = seg.dataset.winner;
+  $('winnerSegmented').querySelectorAll('.seg').forEach(s =>
+    s.classList.toggle('active', s === seg));
+});
+
+els.addActivityForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = els.activityName.value.trim();
+  els.activityError.hidden = true;
+  if (!name) {
+    els.activityError.textContent = 'Dai un nome alla sfida.';
+    els.activityError.hidden = false; els.activityName.focus(); return;
+  }
+  els.activitySubmit.disabled = true;
+  els.activitySubmit.textContent = 'Registrazione…';
+  try {
+    const { error } = await supabaseClient.from('activities').insert([{
+      activity_name: name,
+      winner: state.winner,
+      activity_icon: iconFor(name),
+      created_at: new Date().toISOString(),
+    }]).select();
+    if (error) throw error;
+    els.addActivityForm.reset();
+    closeSheet(els.activityBackdrop);
+    toast(`Vittoria di ${state.winner === 'ELE' ? 'Ele' : 'Ale'} registrata`);
+    await loadActivities();
+  } catch (err) {
+    console.error(err);
+    els.activityError.textContent = 'Registrazione non riuscita: ' + (err.message || err);
+    els.activityError.hidden = false;
+  } finally {
+    els.activitySubmit.disabled = false;
+    els.activitySubmit.textContent = 'Registra la vittoria';
+  }
+});
+
+/* ---------------- init ---------------- */
+setSync('busy', 'Connessione…');
+loadItems();
+loadActivities();
