@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f4f1ea">
+<meta name="theme-color" content="#0a0a0c">
 <title>ele — watch &amp; play</title>
 <meta name="description" content="Il diario di film, serie e sfide di Ele e Ale.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -25,9 +25,9 @@
 <main class="shell">
 
   <section id="watch-section" class="page active">
-    <div class="hero">
-      <p class="eyebrow">Watch · diario di visione</p>
-      <h1>Cosa avete<br><em>guardato?</em></h1>
+    <div class="featured" id="featured" hidden></div>
+    <div class="page-head">
+      <h1>Diario</h1>
       <p class="hero-sub" id="watchStats">Caricamento della collezione…</p>
     </div>
 
@@ -66,9 +66,8 @@
   </section>
 
   <section id="play-section" class="page">
-    <div class="hero">
-      <p class="eyebrow">Play · le vostre sfide</p>
-      <h1>Chi sta<br><em>vincendo?</em></h1>
+    <div class="page-head">
+      <h1>Sfide</h1>
       <p class="hero-sub" id="playStats">Caricamento delle sfide…</p>
     </div>
 
