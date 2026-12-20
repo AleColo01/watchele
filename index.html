@@ -31,11 +31,16 @@
   <section id="watch-section" class="page active">
     <div class="featured" id="featured" hidden></div>
     <div class="page-head">
-      <h1>Diario</h1>
+      <h1 id="watchHeading">Diario</h1>
       <p class="hero-sub" id="watchStats">Caricamento della collezione…</p>
     </div>
 
-    <div class="toolbar">
+    <div class="segmented view-switch" id="viewSwitch" aria-label="Vista Watch">
+      <button type="button" class="seg active" data-view="diary">Diario</button>
+      <button type="button" class="seg" data-view="watchlist">Da guardare <span class="seg-count" id="watchlistCount" hidden>0</span></button>
+    </div>
+
+    <div class="toolbar" id="watchToolbar">
       <label class="search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="searchInput" type="search" placeholder="Cerca un titolo" autocomplete="off">
@@ -66,6 +71,14 @@
     <div class="empty" id="watchEmpty" hidden>
       <p class="empty-title">Niente qui, per ora.</p>
       <p class="empty-sub" id="watchEmptySub">Aggiungi il primo titolo con il pulsante in basso.</p>
+    </div>
+
+    <div id="watchlistBlock" hidden>
+      <div class="grid" id="watchlistList" aria-live="polite"></div>
+      <div class="empty" id="watchlistEmpty" hidden>
+        <p class="empty-title">Watchlist vuota.</p>
+        <p class="empty-sub">Aggiungi film e serie che volete guardare: quando li avete visti, toccate “Visto” e passano nel diario con i voti.</p>
+      </div>
     </div>
   </section>
 
@@ -122,7 +135,7 @@
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="addTitle">
     <div class="sheet-head">
       <div>
-        <p class="eyebrow">Watch</p>
+        <p class="eyebrow" id="addEyebrow">Watch</p>
         <h2 id="addTitle">Nuovo titolo</h2>
       </div>
       <button class="sheet-close static" data-close aria-label="Chiudi">
@@ -159,17 +172,17 @@
         <input id="season" type="number" min="1" max="99" inputmode="numeric" placeholder="1">
       </div>
 
-      <fieldset class="field ratings">
+      <fieldset class="field ratings" id="ratingsField">
         <legend>I vostri voti <span class="legend-note">da 1 a 10</span></legend>
         <div id="ratingFields"></div>
       </fieldset>
 
-      <div class="field">
+      <div class="field" id="personaggioField">
         <label for="personaggio">Personaggio preferito <span class="optional">facoltativo</span></label>
         <input id="personaggio" type="text" placeholder="Chi vi è rimasto in testa?" autocomplete="off">
       </div>
 
-      <label class="toggle-row">
+      <label class="toggle-row" id="rewatchRow">
         <span>
           <strong>Lo riguarderebbe</strong>
           <small>Segnalo tra i titoli da rivedere</small>

@@ -33,6 +33,10 @@ const state = {
   search: '',
   sort: 'recent',
   addType: 'movie',
+  watchView: 'diary',
+  watchlist: [],
+  addMode: 'diary',
+  pendingWatchlistId: null,
   winner: 'ELE',
   selectedPosterUrl: null,
   detailId: null,
@@ -47,6 +51,12 @@ const els = {
   activitiesList: $('activitiesList'), playEmpty: $('playEmpty'),
   playError: $('playError'), playErrorText: $('playErrorText'),
   scoreboard: $('scoreboard'), featured: $('featured'),
+  watchHeading: $('watchHeading'), viewSwitch: $('viewSwitch'),
+  watchToolbar: $('watchToolbar'), watchlistBlock: $('watchlistBlock'),
+  watchlistList: $('watchlistList'), watchlistEmpty: $('watchlistEmpty'),
+  watchlistCount: $('watchlistCount'), addEyebrow: $('addEyebrow'),
+  addTitle: $('addTitle'), ratingsField: $('ratingsField'),
+  personaggioField: $('personaggioField'), rewatchRow: $('rewatchRow'),
   searchInput: $('searchInput'), sortSelect: $('sortSelect'), filterChips: $('filterChips'),
   fab: $('fab'), fabLabel: $('fabLabel'),
   detailBackdrop: $('detailBackdrop'), detailContent: $('detailContent'),
@@ -131,14 +141,17 @@ function showPage(page) {
   $(page + '-section').classList.add('active');
   document.querySelectorAll('.nav-btn').forEach(b =>
     b.classList.toggle('active', b.dataset.page === page));
-  els.fabLabel.textContent = page === 'watch' ? 'Aggiungi titolo' : 'Nuova sfida';
+  els.fabLabel.textContent = page !== 'watch' ? 'Nuova sfida'
+    : state.watchView === 'watchlist' ? 'Aggiungi alla watchlist' : 'Aggiungi titolo';
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 document.querySelectorAll('.nav-btn').forEach(b =>
   b.addEventListener('click', () => showPage(b.dataset.page)));
 $('wordmark').addEventListener('click', (e) => { e.preventDefault(); showPage('watch'); });
-els.fab.addEventListener('click', () =>
-  openSheet(state.page === 'watch' ? els.addBackdrop : els.activityBackdrop));
+els.fab.addEventListener('click', () => {
+  if (state.page !== 'watch') return openSheet(els.activityBackdrop);
+  openAdd(state.watchView === 'watchlist' ? 'watchlist' : 'diary');
+});
 
 /* ---------------- sheets ---------------- */
 function openSheet(backdrop) {
@@ -233,7 +246,7 @@ function renderItems() {
   const avgs = state.items.map(average).filter(v => v !== null);
   const mean = avgs.length ? (avgs.reduce((a, b) => a + b, 0) / avgs.length).toFixed(1).replace('.', ',') : '—';
   els.watchStats.innerHTML = total
-    ? `<strong>${total} titoli</strong> nel diario · ${films} film · ${series} serie · voto medio <strong>${mean}</strong>`
+    ? `<strong>${total} titoli</strong> nel diario · ${films} film · ${series} serie · voto medio <strong>${mean}</strong>${state.watchlist.length ? ` · <strong>${state.watchlist.length}</strong> da guardare` : ''}`
     : 'Il diario è ancora vuoto: il primo titolo è tutto da scegliere.';
 
   renderFeatured();
@@ -276,6 +289,96 @@ els.filterChips.addEventListener('click', (e) => {
   els.filterChips.querySelectorAll('.chip').forEach(c =>
     c.classList.toggle('active', c === chip));
   renderItems();
+});
+
+/* ---------------- watchlist ---------------- */
+function setWatchView(view) {
+  state.watchView = view;
+  els.viewSwitch.querySelectorAll('.seg').forEach(b =>
+    b.classList.toggle('active', b.dataset.view === view));
+  const wl = view === 'watchlist';
+  els.watchHeading.textContent = wl ? 'Da guardare' : 'Diario';
+  els.watchlistBlock.hidden = !wl;
+  els.watchToolbar.hidden = wl;
+  els.filterChips.hidden = wl;
+  els.itemsList.hidden = wl;
+  if (wl) { els.featured.hidden = true; els.watchEmpty.hidden = true; renderWatchlist(); }
+  else renderItems();
+  els.fabLabel.textContent = wl ? 'Aggiungi alla watchlist' : 'Aggiungi titolo';
+}
+els.viewSwitch.addEventListener('click', (e) => {
+  const seg = e.target.closest('.seg');
+  if (seg) setWatchView(seg.dataset.view);
+});
+
+async function loadWatchlist() {
+  try {
+    state.watchlist = await queryWithRetry(() => supabaseClient
+      .from('watchlist').select('*').order('created_at', { ascending: false }));
+  } catch (err) {
+    console.error('Watchlist fetch error:', err);
+    state.watchlist = [];
+  }
+  renderWatchlist();
+  if (state.watchView === 'diary') renderItems();
+}
+
+function renderWatchlist() {
+  const n = state.watchlist.length;
+  els.watchlistCount.hidden = !n;
+  els.watchlistCount.textContent = n;
+  if (state.watchView === 'watchlist') {
+    els.watchStats.innerHTML = n
+      ? `<strong>${n} ${n === 1 ? 'titolo' : 'titoli'}</strong> in coda per le vostre serate.`
+      : 'Niente in coda: aggiungete il prossimo film o la prossima serie.';
+  }
+  els.watchlistEmpty.hidden = n > 0;
+  els.watchlistList.innerHTML = state.watchlist.map(item => `
+    <div class="card wl-card">
+      <span class="poster">
+        ${item.poster_url
+          ? `<img src="${escapeHtml(posterAt(item.poster_url, 'w500'))}"
+               srcset="${escapeHtml(posterAt(item.poster_url, 'w342'))} 342w, ${escapeHtml(posterAt(item.poster_url, 'w500'))} 500w, ${escapeHtml(posterAt(item.poster_url, 'w780'))} 780w"
+               sizes="(min-width: 960px) 170px, (min-width: 640px) 24vw, 31vw"
+               alt="" loading="lazy" decoding="async">`
+          : `<span class="poster-fallback">${escapeHtml(item.title)}</span>`}
+      </span>
+      <span class="card-title">${escapeHtml(item.title)}</span>
+      <span class="card-meta">${escapeHtml(typeLabel(item))}</span>
+      <span class="wl-actions">
+        <button class="btn-visto" data-watched="${item.id}" aria-label="Segna ${escapeHtml(item.title)} come visto">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"/></svg>
+          Visto
+        </button>
+        <button class="btn-wl-remove" data-remove-watch="${item.id}" aria-label="Togli ${escapeHtml(item.title)} dalla watchlist">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </span>
+    </div>`).join('');
+}
+
+els.watchlistList.addEventListener('click', async (e) => {
+  const watched = e.target.closest('[data-watched]');
+  const remove = e.target.closest('[data-remove-watch]');
+  if (watched) {
+    const item = state.watchlist.find(i => i.id === Number(watched.dataset.watched));
+    if (item) openAdd('diary', item);
+  } else if (remove) {
+    const item = state.watchlist.find(i => i.id === Number(remove.dataset.removeWatch));
+    if (!item) return;
+    const ok = await askConfirm('Togliere dalla watchlist?',
+      `“${item.title}” verrà rimosso dai titoli da guardare.`);
+    if (!ok) return;
+    try {
+      const { error } = await supabaseClient.from('watchlist').delete().eq('id', item.id);
+      if (error) throw error;
+      toast('Tolto dalla watchlist');
+      await loadWatchlist();
+    } catch (err) {
+      console.error(err);
+      toast('Rimozione non riuscita: riprova');
+    }
+  }
 });
 
 /* ---------------- featured ---------------- */
@@ -395,7 +498,40 @@ async function deleteItem(item) {
   }
 }
 
-/* ---------------- add title ---------------- */
+/* ---------------- add title / watchlist ---------------- */
+function openAdd(mode, prefill = null) {
+  state.addMode = mode;
+  state.pendingWatchlistId = prefill ? prefill.id : null;
+  const wl = mode === 'watchlist';
+  els.addEyebrow.textContent = wl ? 'Watchlist' : 'Watch';
+  els.addTitle.textContent = wl ? 'Da guardare' : prefill ? 'Visto! Votatelo' : 'Nuovo titolo';
+  els.ratingsField.hidden = wl;
+  els.personaggioField.hidden = wl;
+  els.rewatchRow.hidden = wl;
+  els.addSubmit.textContent = wl ? 'Aggiungi alla watchlist' : 'Salva nel diario';
+  els.addError.hidden = true;
+  if (!prefill) {
+    els.addForm.reset();
+    RATING_FIELDS.forEach(f => { $('rating-' + f.key).value = 7; $('out-' + f.key).textContent = '7'; });
+    clearPosterSelection();
+    const seg = $('typeSegmented').querySelector('[data-type="movie"]');
+    if (seg) seg.click();
+  } else {
+    els.title.value = prefill.title;
+    const seg = $('typeSegmented').querySelector(`[data-type="${prefill.type}"]`);
+    if (seg) seg.click();
+    els.season.value = prefill.season || '';
+    state.selectedPosterUrl = prefill.poster_url || null;
+    if (state.selectedPosterUrl) {
+      els.posterPreviewImage.src = state.selectedPosterUrl;
+      els.posterPreview.hidden = false;
+    } else clearPosterSelection();
+    els.personaggio.value = '';
+    els.risiguarderebbe.checked = false;
+  }
+  openSheet(els.addBackdrop);
+}
+
 const ratingFieldsEl = $('ratingFields');
 ratingFieldsEl.innerHTML = RATING_FIELDS.map(f => `
   <div class="rating-field">
@@ -513,6 +649,16 @@ els.addForm.addEventListener('submit', async (e) => {
   els.addSubmit.textContent = 'Salvataggio…';
   try {
     const posterUrl = state.selectedPosterUrl || await fetchPosterUrl(title);
+    if (state.addMode === 'watchlist') {
+      const { error } = await supabaseClient.from('watchlist').insert([{
+        title, type: state.addType, season, poster_url: posterUrl,
+      }]).select();
+      if (error) throw error;
+      closeSheet(els.addBackdrop);
+      toast(`“${title}” aggiunto alla watchlist`);
+      await loadWatchlist();
+      return;
+    }
     const payload = {
       title,
       type: state.addType,
@@ -527,16 +673,22 @@ els.addForm.addEventListener('submit', async (e) => {
     els.addForm.reset();
     RATING_FIELDS.forEach(f => { $('rating-' + f.key).value = 7; $('out-' + f.key).textContent = '7'; });
     clearPosterSelection();
+    if (state.pendingWatchlistId) {
+      await supabaseClient.from('watchlist').delete().eq('id', state.pendingWatchlistId);
+      state.pendingWatchlistId = null;
+    }
     closeSheet(els.addBackdrop);
     toast(`“${title}” aggiunto al diario`);
     await loadItems();
+    await loadWatchlist();
   } catch (err) {
     console.error(err);
     els.addError.textContent = 'Salvataggio non riuscito. Riprova tra un attimo: ' + (err.message || err);
     els.addError.hidden = false;
   } finally {
     els.addSubmit.disabled = false;
-    els.addSubmit.textContent = 'Salva nel diario';
+    els.addSubmit.textContent = state.addMode === 'watchlist'
+      ? 'Aggiungi alla watchlist' : 'Salva nel diario';
   }
 });
 
@@ -681,4 +833,5 @@ els.addActivityForm.addEventListener('submit', async (e) => {
 /* ---------------- init ---------------- */
 setSync('busy', 'Connessione…');
 loadItems();
+loadWatchlist();
 loadActivities();
